@@ -165,3 +165,30 @@ def test_timestamped_gateway_snapshot_refresh_keeps_only_the_followup_and_curren
         _fold_todo_snapshot(agent, replay)
         assert replay[-1]["content"].count(TODO_INJECTION_HEADER) == 1
         assert "follow up" in replay[-1]["content"]
+
+
+@pytest.mark.parametrize("carrier", [True, False])
+def test_snapshot_refresh_keeps_the_model_only_turn_restatement(carrier):
+    from session_rules.turns import _INFLIGHT_TASK_REPLAY_HEADER, _SUMMARY_END_MARKER, COMPRESSED_SUMMARY_METADATA_KEY
+
+    agent = _agent()
+    row = {"role": "user", "content": "Use pytest only."}
+    rows = [row]
+    _fold_todo_snapshot(agent, rows)
+    # A second pass restates the ask and correction only in the model-facing copy.
+    prefix = f"Summary\n{_SUMMARY_END_MARKER}\n\n" if carrier else ""
+    replay = f"{_INFLIGHT_TASK_REPLAY_HEADER}\nFix the login test.\n\nDo not push."
+    row["api_content"] = f"{prefix}{replay}\n\n{row['content']}"
+    row["content"] = prefix + row["content"]
+    if carrier:
+        row[COMPRESSED_SUMMARY_METADATA_KEY] = True
+    agent._todo_store.write([{"id": "2", "content": "check results", "status": "in_progress"}])
+
+    _fold_todo_snapshot(agent, rows)
+
+    shown = "\n".join(r["content"] for r in rows)
+    sent = "\n".join(r.get("api_content", r["content"]) for r in rows)
+    assert sent == shown.replace("Use pytest only.", f"{replay}\n\nUse pytest only.")
+    assert "step one" not in shown
+    assert shown.count("check results") == 1
+    assert "Do not push." not in shown
