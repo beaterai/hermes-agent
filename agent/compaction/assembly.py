@@ -947,7 +947,9 @@ class HandoffAndInflightMixin:
         if carrier_idx < 0:
             return compressed
         present = self._requests_after_summary(compressed, carrier_idx)
-        missing = [unit for unit in dict.fromkeys(turn.units) if unit not in present]
+        # A repeated steer can undo a correction: A, B, A must read as B, A.
+        newest_first = dict.fromkeys(reversed(turn.units))
+        missing = [unit for unit in reversed(newest_first) if unit not in present]
         if not missing:
             return compressed
         restated = _INFLIGHT_TASK_REPLAY_HEADER + "\n" + "\n\n".join(missing)
