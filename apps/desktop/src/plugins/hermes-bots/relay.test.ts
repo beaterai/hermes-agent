@@ -1334,6 +1334,36 @@ describe('the roster loop forgets a machine that left', () => {
     stopBotRelay()
   })
 
+  it('backs off only the failed profile when clearing a sole connection', async () => {
+    hostMock.profileRoutes = vi.fn(async () => [route('a'), route('a', { profile: 'ops' })])
+    const clears: string[] = []
+    let parked = true
+
+    respondWith(({ method, route }) => {
+      if (method === 'bot_relay.roster.sync') {
+        clears.push(route.profile)
+        if (parked && route.profile === 'ops') {
+          throw new Error('Profile is parked')
+        }
+      }
+
+      return {}
+    })
+
+    const { startBotRelay, stopBotRelay } = await loadRelay()
+
+    startBotRelay()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(clears).toEqual(['default', 'ops'])
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(clears).toEqual(['default', 'ops', 'ops'])
+
+    parked = false
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(clears).toEqual(['default', 'ops', 'ops', 'ops'])
+    stopBotRelay()
+  })
+
   it('clears the roster of a sole connection that replaced the previous sole one', async () => {
     const calls = respondWith(call => {
       if (call.method === 'profiles.list') {
